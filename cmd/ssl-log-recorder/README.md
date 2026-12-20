@@ -22,6 +22,7 @@ PR で行うのはビルドと録画の確認だけです。初回配布はこ�
 | 目的 | 起動例 |
 |---|---|
 | 実機の公式ログとCM4帰還 | `ssl-log-recorder` |
+| cm4-simの公式ログと帰還 | `ssl-log-recorder -feedback-config ./feedback.sim.json`（[設定例](feedback.sim.json)） |
 | CM4のアドレスを変更 | [標準設定](feedback.default.json)をコピーし、`ssl-log-recorder -feedback-config ./feedback.json` |
 | 従来のマルチキャスト配信を受信 | [旧配信用設定](feedback.example.json)を `-feedback-config` に渡す |
 | 公式ログだけ録画 | `ssl-log-recorder -feedback-enabled=false`。引数を渡せない起動元では環境変数 `SSL_LOG_RECORDER_FEEDBACK_ENABLED=false` |
@@ -32,8 +33,8 @@ PR で行うのはビルドと録画の確認だけです。初回配布はこ�
 
 | JSON設定 | 意味 |
 |---|---|
-| `transport` | `subscribe` はCM4に購読を送信。省略は従来どおりマルチキャスト待受。 |
-| `base_address` | 0番機のIPv4とUDPポート。購読はIP末尾だけ、マルチキャストはIP末尾とポートの両方に0〜10を加えます。 |
+| `transport` | `subscribe` はCM4に購読を送信。`subscribe_sim` は同一ホストのcm4-simを購読。省略は従来どおりマルチキャスト待受。 |
+| `base_address` | 0番機のIPv4とUDPポート。`subscribe` はIP末尾だけ、`subscribe_sim` はループバックIPを固定してポートだけ（標準は12360〜12370）、マルチキャストはIP末尾とポートの両方に0〜10を加えます。 |
 | `format` / `version` | 形式は省略時 `cm4.raw`、不明なら `unknown`。生帰還の版が分かる場合だけ `version` を指定します。 |
 
 同じディレクトリに同じ日時名の `.log.gz` と `.feedback` を作り、受信時刻で同期します。受信したデータだけを `cm4-feed-0` などの入力元IDで記録し、チーム色や機体番号をデータから推測しません。保存先は `-output-dir`（既定は現在のディレクトリ）、受信インターフェースは `-interface` で変更できます。正常終了は Ctrl+C または SIGTERM。終了前のファイルは `.partial` のままです。保存先は同一ディレクトリ内のハードリンクに対応している必要があります。

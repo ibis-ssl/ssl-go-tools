@@ -84,7 +84,11 @@ func parseFeedbackConfig(r io.Reader) ([]*input, error) {
 		return nil, fmt.Errorf("base_address: %w", err)
 	}
 	base, err := netip.ParseAddr(host)
-	subscribe := c.Transport == "subscribe"
+	sim := c.Transport == "subscribe_sim"
+	subscribe := c.Transport == "subscribe" || sim
+	if sim && !base.IsLoopback() {
+		return nil, fmt.Errorf("subscribe_sim requires an IPv4 loopback address")
+	}
 	if c.Transport != "" && !subscribe {
 		return nil, fmt.Errorf("unknown feedback transport %q", c.Transport)
 	}
@@ -106,27 +110,32 @@ func parseFeedbackConfig(r io.Reader) ([]*input, error) {
 		c.Format = "cm4.raw"
 	}
 	ip := base.As4()
-	if int(ip[3])+lastCM4Feed > 255 {
+	if !sim && int(ip[3])+lastCM4Feed > 255 {
 		return nil, fmt.Errorf("base_address IPv4 last-octet must leave room for CM4 feeds 0..%d", lastCM4Feed)
 	}
-	if !subscribe && port+lastCM4Feed > 65535 {
+	if (!subscribe || sim) && port+lastCM4Feed > 65535 {
 		return nil, fmt.Errorf("base_address UDP range exceeds 65535 for CM4 feeds 0..%d", lastCM4Feed)
 	}
 	var inputs []*input
 	for n := 0; n <= lastCM4Feed; n++ {
 		ip := base.As4()
-		ip[3] += byte(n)
+		// cm4-sim shares one host and assigns a subscription port per robot.
+		if !sim {
+			ip[3] += byte(n)
+		}
+		peerPort := port
+		if !subscribe || sim {
+			peerPort += n
+		}
 		id := fmt.Sprintf("cm4-feed-%d", n)
 		src, err := newSource(id, c.Format, c.Version)
 		if err != nil {
 			return nil, err
 		}
-		peer := netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(port))
+		peer := netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(peerPort))
 		in := &input{name: "feedback:" + id, feedback: &src}
 		if subscribe {
 			in.subscribeTo = net.UDPAddrFromAddrPort(peer)
-		} else {
-			peer = netip.AddrPortFrom(peer.Addr(), uint16(port+n))
 		}
 		in.address = peer.String()
 		inputs = append(inputs, in)

@@ -23,8 +23,24 @@ func TestFeedbackConfigDerivesAllCM4Endpoints(t *testing.T) {
 	}
 }
 
+func TestSimSubscriptions(t *testing.T) {
+	inputs, err := loadFeedbackConfig("feedback.sim.json")
+	requireOK(t, err)
+	if len(inputs) != 11 {
+		t.Fatalf("got %d feeds", len(inputs))
+	}
+	for n, in := range inputs {
+		want := fmt.Sprintf("127.0.0.1:%d", 12360+n)
+		if in.subscribeTo == nil || in.subscribeTo.String() != want || in.feedback.id != fmt.Sprintf("cm4-feed-%d", n) {
+			t.Fatalf("unexpected feed %d: %+v", n, in)
+		}
+	}
+}
+
 func TestInvalidFeedbackConfig(t *testing.T) {
 	for _, tc := range []struct{ json, want string }{
+		{`{"transport":"subscribe_sim","base_address":"192.168.20.100:12360"}`, "loopback"},
+		{`{"transport":"subscribe_sim","base_address":"127.0.0.1:65526"}`, "65535"},
 		{`{"base_address":"224.5.20.100:50100","robots":[0]}`, "unknown field"},
 		{`{"base_address":"224.5.20.246:50100"}`, "last-octet"},
 		{`{"base_address":"224.5.20.100:65526"}`, "65535"},

@@ -24,6 +24,12 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 	if bin == "" {
 		t.Skip("needs isolated CM4 and multicast routes; see recorder-test.yml")
 	}
+	for _, mode := range []string{"real", "sim"} {
+		t.Run(mode, func(t *testing.T) { testCM4Recording(t, bin, mode) })
+	}
+}
+
+func testCM4Recording(t *testing.T, bin, mode string) {
 	dir := t.TempDir()
 	ip0, ip10 := net.IPv4(192, 168, 20, 100), net.IPv4(192, 168, 20, 110)
 	listen := func(ip net.IP, port int) *net.UDPConn {
@@ -33,7 +39,16 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 		t.Cleanup(func() { c.Close() })
 		return c
 	}
-	robot0, robot10 := listen(ip0, 12360), listen(ip10, 12360)
+	port10 := 12360
+	var args []string
+	if mode == "sim" {
+		ip0, ip10 = net.IPv4(127, 0, 0, 1), net.IPv4(127, 0, 0, 1)
+		port10 += 10
+		config := filepath.Join(dir, "feedback.json")
+		requireOK(t, os.WriteFile(config, []byte(`{"transport":"subscribe_sim","base_address":"127.0.0.1:12360"}`), 0600))
+		args = []string{"-feedback-config", config}
+	}
+	robot0, robot10 := listen(ip0, 12360), listen(ip10, port10)
 	// A CM4 does not promise to send feedback from its subscription port.
 	reply0, reply10 := listen(ip0, 0), listen(ip10, 0)
 	tx := listen(net.IPv4(127, 0, 0, 1), 0)
@@ -46,7 +61,7 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin) // deliberately no recorder arguments
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	console, err := os.Create(filepath.Join(dir, "console"))
 	requireOK(t, err)
@@ -71,7 +86,7 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 	}
 	lease := func(c *net.UDPConn, release bool) *net.UDPAddr {
 		t.Helper()
-		requireOK(t, c.SetReadDeadline(time.Now().Add(4 * time.Second)))
+		requireOK(t, c.SetReadDeadline(time.Now().Add(4*time.Second)))
 		for {
 			var b [32]byte
 			n, addr, err := c.ReadFromUDP(b[:])
@@ -94,9 +109,10 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 		t.Fatal("expected separate reply sockets and renewal on the same socket")
 	}
 	wait("Listening on vision (")
-	// The other nine CM4s have no route in this namespace. That must not
-	// prevent recording the official datagram or either reachable robot.
-	wait("Feedback input feedback:cm4-feed-1 unavailable, retrying")
+	if mode == "real" {
+		// Only the two simulated hardware IPs have routes in this namespace.
+		wait("Feedback input feedback:cm4-feed-1 unavailable, retrying")
+	}
 	send := func(c *net.UDPConn, dst *net.UDPAddr, b []byte) {
 		t.Helper()
 		_, err := c.WriteToUDP(b, dst)
@@ -104,7 +120,7 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 	}
 	begin := time.Now().UnixNano()
 	send(tx, &net.UDPAddr{IP: net.IPv4(224, 5, 23, 2), Port: 10006}, []byte("official"))
-	send(tx, addr0, []byte("not the subscribed CM4"))
+	send(listen(net.IPv4(127, 0, 0, 2), 0), addr0, []byte("not the subscribed CM4"))
 	want := map[string][]byte{"cm4-feed-0": bytes.Repeat([]byte{0x80}, 128), "cm4-feed-10": bytes.Repeat([]byte{0xff}, 128)}
 	send(reply0, addr0, want["cm4-feed-0"])
 	send(reply10, addr10, want["cm4-feed-10"])
