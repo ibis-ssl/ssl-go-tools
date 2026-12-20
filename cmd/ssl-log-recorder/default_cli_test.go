@@ -65,20 +65,22 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 			select {
 			case <-ctx.Done():
 				t.Fatalf("waiting for %q: %s", want, readFile(t, console.Name()))
-			case <-time.After(10*time.Millisecond):
+			case <-time.After(10 * time.Millisecond):
 			}
 		}
 	}
 	lease := func(c *net.UDPConn, release bool) *net.UDPAddr {
 		t.Helper()
-		requireOK(t, c.SetReadDeadline(time.Now().Add(4*time.Second)))
+		requireOK(t, c.SetReadDeadline(time.Now().Add(4 * time.Second)))
 		for {
 			var b [32]byte
 			n, addr, err := c.ReadFromUDP(b[:])
 			requireOK(t, err)
 			switch {
 			case bytes.Equal(b[:n], []byte{0xab, 0x5b, 0x2a, 1, 5, 0}):
-				if !release { return addr }
+				if !release {
+					return addr
+				}
 			case release && bytes.Equal(b[:n], []byte{0xab, 0x5b, 0x6b, 1, 0, 0}):
 				return addr
 			default:
@@ -117,7 +119,9 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 	}
 	logs, err := filepath.Glob(filepath.Join(dir, "*.log.gz"))
 	requireOK(t, err)
-	if len(logs) != 1 { t.Fatal(logs) }
+	if len(logs) != 1 {
+		t.Fatal(logs)
+	}
 	r, err := persistence.NewReader(logs[0])
 	requireOK(t, err)
 	defer r.Close()
@@ -128,11 +132,15 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 	}
 	side := logs[0][:len(logs[0])-len(".log.gz")] + ".feedback"
 	data := readFile(t, side)
-	if len(data) < 12 { t.Fatal("truncated feedback header") }
+	if len(data) < 12 {
+		t.Fatal("truncated feedback header")
+	}
 	data = data[12:]
 	for len(data) >= 13 && data[0] == 1 {
 		n := int(binary.BigEndian.Uint32(data[1:5]))
-		if n < 8 || n > len(data)-5 { t.Fatal("invalid feedback record length") }
+		if n < 8 || n > len(data)-5 {
+			t.Fatal("invalid feedback record length")
+		}
 		stamp := int64(binary.BigEndian.Uint64(data[5:13]))
 		fields, _ := decodeFields(t, data[13:5+n])
 		id := string(fields[6])
@@ -143,7 +151,7 @@ func TestNoArgumentsRecordsBothStreams(t *testing.T) {
 		delete(want, id)
 		data = data[5+n:]
 	}
-	if len(want) != 0 || !bytes.Equal(data, []byte{0x7f,0,0,0,0}) {
+	if len(want) != 0 || !bytes.Equal(data, []byte{0x7f, 0, 0, 0, 0}) {
 		t.Fatal("missing input, extra input, or bad end marker", want, data)
 	}
 }

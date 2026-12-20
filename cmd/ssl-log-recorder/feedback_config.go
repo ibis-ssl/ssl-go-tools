@@ -36,9 +36,7 @@ func selectFeedbackInputs(enabled, explicitEnabled bool, env, path string, manua
 	}
 	switch {
 	case !enabled:
-		if path != "" || manual {
-			return nil, fmt.Errorf("feedback disabled but explicit feedback settings were supplied")
-		}
+		// Launchers can keep a mounted config even in an official-only run.
 		return nil, nil
 	case path != "" && manual:
 		return nil, fmt.Errorf("-feedback-config cannot be combined with manual feedback flags")

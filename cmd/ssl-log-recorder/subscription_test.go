@@ -19,7 +19,8 @@ func TestFeedbackSelection(t *testing.T) {
 		{name: "flag wins", enabled: true, flag: true, env: "false", count: 11},
 		{name: "bad environment", enabled: true, env: "typo", want: "SSL_LOG_RECORDER_FEEDBACK_ENABLED"},
 		{name: "invalid path does not fall back", enabled: true, path: "does-not-exist.json", want: "does-not-exist.json"},
-		{name: "disabled plus explicit settings", path: "feedback.example.json", flag: true, want: "disabled"},
+		{name: "off flag ignores configured inputs", path: "feedback.example.json", flag: true},
+		{name: "off environment does not open the configured file", enabled: true, env: "false", path: "missing.json"},
 		{name: "manual plus config", enabled: true, path: "feedback.example.json", manual: true, want: "combined"},
 		{name: "old config replaces defaults", enabled: true, path: "feedback.example.json", count: 11},
 	} {
