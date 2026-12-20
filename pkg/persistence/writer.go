@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"compress/gzip"
 	"encoding/binary"
+	stderrors "errors"
 	"github.com/pkg/errors"
 	"os"
+	"strings"
 )
 
 const fileType = "SSL_LOG_FILE"
@@ -30,7 +32,7 @@ func NewWriter(filename string) (logWriter *Writer, err error) {
 		return
 	}
 
-	if filename[len(filename)-2:] == "gz" {
+	if strings.HasSuffix(filename, "gz") {
 		logWriter.gzipWriter = gzip.NewWriter(logWriter.file)
 		logWriter.writer = bufio.NewWriter(logWriter.gzipWriter)
 	} else {
@@ -45,6 +47,18 @@ func NewWriter(filename string) (logWriter *Writer, err error) {
 	}
 
 	return
+}
+
+// NewGzipWriter writes a fresh SSL_LOG_FILE v1 stream to an already reserved
+// empty file. Compression does not depend on the temporary file name.
+// On success Close owns the file; on error the caller closes it.
+func NewGzipWriter(f *os.File) (*Writer, error) {
+	gz := gzip.NewWriter(f)
+	w := &Writer{file: f, gzipWriter: gz, writer: bufio.NewWriter(gz)}
+	if err := w.writeHeader(); err != nil {
+		return nil, err
+	}
+	return w, nil
 }
 
 func (l *Writer) writeHeader() error {
@@ -62,16 +76,10 @@ func (l *Writer) Close() error {
 		return nil
 	}
 	err := l.writer.Flush()
-	if err != nil {
-		return err
-	}
 	if l.gzipWriter != nil {
-		err = l.gzipWriter.Close()
-		if err != nil {
-			return err
-		}
+		err = stderrors.Join(err, l.gzipWriter.Close())
 	}
-	return l.file.Close()
+	return stderrors.Join(err, l.file.Close())
 }
 
 func (l *Writer) Write(msg *Message) (err error) {
