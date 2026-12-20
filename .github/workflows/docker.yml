@@ -7,6 +7,8 @@ on:
 
 jobs:
   docker:
+    # Only upstream owns the robocup-ssl GHCR namespace.
+    if: github.repository == 'RoboCup-SSL/ssl-go-tools'
     runs-on: ubuntu-latest
     strategy:
       matrix:

@@ -10,6 +10,8 @@ parsing messages.
 
 ## Docker
 
+The IBIS recorder for Crane is distributed separately as `ghcr.io/ibis-ssl/ssl-log-recorder:latest`; see the [recorder image and update instructions](cmd/ssl-log-recorder/README.md#crane用dockerイメージ).
+
 Docker images of all RoboCup Small Size League tools and applications can be found at https://hub.docker.com/u/robocupssl
 
 ## Installation from GitHub releases

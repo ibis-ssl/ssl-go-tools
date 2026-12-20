@@ -111,6 +111,10 @@ workflows:
     jobs:
       - build_docker:
           filters: { branches: { ignore: master } }
+  upstream_docker_publish:
+    when:
+      equal: ["https://github.com/RoboCup-SSL/ssl-go-tools", << pipeline.project.git_url >>]
+    jobs:
       - publish_docker:
           context: docker hub
           filters: { branches: { only: master }, tags: { only: /^v.*/ } }
