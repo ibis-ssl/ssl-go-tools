@@ -20,4 +20,15 @@ jobs:
         with:
           go-version: '1.27.3'
       - run: go test -race -count=1 ./cmd/ssl-log-recorder
+      - name: Run the no-argument binary against synthetic CM4s (no external routes)
+        run: |
+          go build -o "$RUNNER_TEMP/recorder" ./cmd/ssl-log-recorder
+          go test -c -o "$RUNNER_TEMP/recorder.test" ./cmd/ssl-log-recorder
+          sudo unshare --net bash -euc '
+            ip link set lo up multicast on
+            ip address add 192.168.20.100/32 dev lo
+            ip address add 192.168.20.110/32 dev lo
+            ip route add 224.0.0.0/4 dev lo
+            SSL_RECORDER_ISOLATED_TEST_BINARY="$1/recorder" "$1/recorder.test" -test.v -test.run="^TestNoArgumentsRecordsBothStreams$"
+          ' bash "$RUNNER_TEMP"
       - run: go test ./...
