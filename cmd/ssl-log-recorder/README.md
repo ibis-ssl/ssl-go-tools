@@ -2,6 +2,21 @@
 
 引数なしでは、従来どおり公式の[SSLゲームログ v1](https://ssl.robocup.org/game-logs/)だけを録画します。
 
+## Crane用Dockerイメージ
+
+Craneでは IBIS 版 `ghcr.io/ibis-ssl/ssl-log-recorder:latest` を使います。上流の `robocupssl/ssl-log-recorder` を pull しても、この fork の変更は入りません。
+
+```sh
+docker pull ghcr.io/ibis-ssl/ssl-log-recorder:latest
+docker run --rm ghcr.io/ibis-ssl/ssl-log-recorder:latest -h
+```
+
+`latest` は `master` の変更を検証してから更新します。Linux/amd64 と Linux/arm64 が対象です。特定の版を使うには `sha-<40桁のコミットSHA>`、同一のイメージ内容に固定するには pull 時に表示される `@sha256:…` を指定します。pull だけでは起動中のコンテナは変わらないので、録画を正常終了してから新しいイメージで再作成してください。
+
+PR で行うのはビルドと録画の確認だけです。初回配布はこの設定の `master` への取り込み後です。GHCR は新規パッケージが既定で非公開なので、匿名 pull には公開設定が必要です。非公開で使う場合は読み取り権限のあるアカウントでログインしてください。
+
+イメージの標準コマンドはレコーダー、保存先は `/data`（UID 1000 が書き込めるボリューム）です。コンテナのネットワークから必要なマルチキャストを受信できるようにします。帰還の録画も行う場合は設定ファイルを読み取り専用でマウントして `-feedback-config` にコンテナ内のパスを渡します。指定しなければ公式ログだけを録画します。
+
 ## 機体の生フィードバックも録画する
 
 [設定例](feedback.example.json)をコピーして `base_address` を設定します。機体番号や個々のアドレスを指定する必要はありません。
