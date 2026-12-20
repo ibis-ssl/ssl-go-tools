@@ -2,6 +2,8 @@
 
 引数なしで起動すると、[公式のSSLゲームログ v1](https://ssl.robocup.org/game-logs/)（`.log.gz`）と、CM4の生フィードバック（`.feedback`）を別々に録画します。配布するのは `.log.gz` だけです。
 
+> **注意**: 設定なしで起動すると、実機の `192.168.20.100〜110` の UDP 12360 へ購読パケットを送ります（5秒のリース）。実機LANに接続していない環境や、実機へ送りたくない環境では `-feedback-enabled=false`（または `SSL_LOG_RECORDER_FEEDBACK_ENABLED=false`）を指定するか、`-feedback-config` で宛先を変えてください。
+
 ## Crane用Dockerイメージ
 
 Craneでは IBIS 版 `ghcr.io/ibis-ssl/ssl-log-recorder:latest` を使います。上流の `robocupssl/ssl-log-recorder` を pull しても、この fork の変更は入りません。
