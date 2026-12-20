@@ -10,11 +10,13 @@ import (
 	"strconv"
 )
 
+// The CM4 distribution contract defines machine numbers 0 through 10.
+const lastCM4Feed = 10
+
 type feedbackConfig struct {
-	BaseAddress  string `json:"base_address"`
-	RobotNumbers []*int `json:"robot_numbers"`
-	Format       string `json:"format"`
-	Version      string `json:"version"`
+	BaseAddress string `json:"base_address"`
+	Format      string `json:"format"`
+	Version     string `json:"version"`
 }
 
 func loadFeedbackConfig(path string) ([]*input, error) {
@@ -40,9 +42,6 @@ func parseFeedbackConfig(r io.Reader) ([]*input, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return nil, fmt.Errorf("expected exactly one feedback config JSON object")
 	}
-	if len(c.RobotNumbers) == 0 {
-		return nil, fmt.Errorf("robot_numbers must not be empty")
-	}
 	host, _, err := net.SplitHostPort(c.BaseAddress)
 	if err != nil {
 		return nil, fmt.Errorf("base_address: %w", err)
@@ -61,24 +60,16 @@ func parseFeedbackConfig(r io.Reader) ([]*input, error) {
 	if c.Format == "" {
 		c.Format = "cm4.raw"
 	}
-	raw := make([]string, 0, len(c.RobotNumbers))
-	seen := map[int]bool{}
-	for _, number := range c.RobotNumbers {
-		if number == nil {
-			return nil, fmt.Errorf("robot_numbers requires integer entries, not null")
-		}
-		n := *number
-		if seen[n] {
-			return nil, fmt.Errorf("duplicate robot number %d", n)
-		}
-		seen[n] = true
+	ip := base.As4()
+	if int(ip[3])+lastCM4Feed > 255 {
+		return nil, fmt.Errorf("base_address IPv4 last-octet must leave room for CM4 feeds 0..%d", lastCM4Feed)
+	}
+	if port+lastCM4Feed > 65535 {
+		return nil, fmt.Errorf("base_address UDP range exceeds 65535 for CM4 feeds 0..%d", lastCM4Feed)
+	}
+	raw := make([]string, 0, lastCM4Feed+1)
+	for n := 0; n <= lastCM4Feed; n++ {
 		ip := base.As4()
-		if n < 0 || n > 255-int(ip[3]) {
-			return nil, fmt.Errorf("robot number %d exceeds base IPv4 last-octet range", n)
-		}
-		if port+n > 65535 {
-			return nil, fmt.Errorf("UDP port exceeds 65535 for robot number %d", n)
-		}
 		ip[3] += byte(n)
 		addr := net.JoinHostPort(netip.AddrFrom4(ip).String(), strconv.Itoa(port+n))
 		raw = append(raw, fmt.Sprintf("cm4-feed-%d=%s", n, addr))

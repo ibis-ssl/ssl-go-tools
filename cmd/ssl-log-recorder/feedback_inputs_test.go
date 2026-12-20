@@ -56,8 +56,9 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 	dir := t.TempDir()
 	r, err := reserve(dir, time.Now(), true)
 	requireOK(t, err)
-	inputs, err := parseFeedbackConfig(strings.NewReader(`{"base_address":"239.255.67.31:50100","robot_numbers":[0,1],"version":"1.0"}`))
+	inputs, err := parseFeedbackConfig(strings.NewReader(`{"base_address":"239.255.67.31:50100","version":"1.0"}`))
 	requireOK(t, err)
+	inputs = []*input{inputs[0], inputs[10]}
 	listeners := map[string]string{}
 	for _, in := range inputs {
 		in.address = "127.0.0.1:0" // exercise the same configured sources through available UDP loopback
@@ -108,7 +109,7 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 		requireOK(t, e)
 	}
 	b := readFile(t, r.stem+".feedback")[12:]
-	sequence := map[string]int{"cm4-feed-0": 0, "cm4-feed-1": 0}
+	sequence := map[string]int{"cm4-feed-0": 0, "cm4-feed-10": 0}
 	for i := 0; i < packets*2; i++ {
 		if len(b) < 13 || b[0] != 1 {
 			t.Fatalf("invalid frame %d", i)
@@ -130,7 +131,7 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 		sequence[id]++
 		b = b[5+n:]
 	}
-	if sequence["cm4-feed-0"] != packets || sequence["cm4-feed-1"] != packets || !bytes.Equal(b, []byte{0x7f, 0, 0, 0, 0}) {
+	if sequence["cm4-feed-0"] != packets || sequence["cm4-feed-10"] != packets || !bytes.Equal(b, []byte{0x7f, 0, 0, 0, 0}) {
 		t.Fatal(sequence, b)
 	}
 }

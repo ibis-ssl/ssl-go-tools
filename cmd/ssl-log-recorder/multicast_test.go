@@ -10,8 +10,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func TestMulticastGroupIsolation(t *testing.T) {
 	}
 }
 
-func TestConfiguredMulticastFeedsShareOneSidecar(t *testing.T) {
+func TestConfiguredMulticastRecordsLateMachineFromFirstDatagram(t *testing.T) {
 	iface, err := net.InterfaceByName("lo")
 	if errors.Is(err, syscall.EPERM) && os.Getenv("REQUIRE_MULTICAST_TEST") != "1" {
 		t.Skipf("sandbox cannot enumerate loopback: %v", err)
@@ -78,69 +79,94 @@ func TestConfiguredMulticastFeedsShareOneSidecar(t *testing.T) {
 		a, e := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
 		requireOK(t, e)
 		port := a.LocalAddr().(*net.UDPAddr).Port
-		b, e := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: port + 1})
-		requireOK(t, a.Close())
-		if e == nil {
+		reservations := []*net.UDPConn{a}
+		for i := 1; i <= 10 && port+i <= 65535; i++ {
+			c, e := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: port + i})
+			if e != nil {
+				break
+			}
+			reservations = append(reservations, c)
+		}
+		for _, c := range reservations {
+			requireOK(t, c.Close())
+		}
+		if len(reservations) == 11 {
 			basePort = port
-			requireOK(t, b.Close())
 			break
 		}
 	}
 	if basePort == 0 {
-		t.Fatal("could not reserve two consecutive ports")
+		t.Fatal("could not reserve consecutive ports")
 	}
-	inputJSON := fmt.Sprintf(`{"base_address":"239.255.67.34:%d","robot_numbers":[0,1],"version":"1.0"}`, basePort)
-	inputs, err := parseFeedbackConfig(strings.NewReader(inputJSON))
-	requireOK(t, err)
-	enabled, err := validateInputs(inputs)
-	requireOK(t, err)
-	r, err := reserve(t.TempDir(), time.Now(), enabled)
-	requireOK(t, err)
-	for _, in := range inputs {
-		requireOK(t, in.open(iface))
-	}
-	tx, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
-	requireOK(t, err)
+	tx, e := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
+	requireOK(t, e)
 	defer tx.Close()
 	pkt := ipv4.NewPacketConn(tx)
 	requireOK(t, pkt.SetMulticastInterface(iface))
 	requireOK(t, pkt.SetMulticastLoopback(true))
 	requireOK(t, pkt.SetMulticastTTL(0))
-	ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
-	defer stop()
-	done := make(chan error, 1)
-	go func() { done <- capture(ctx, r, inputs, iface) }()
-	for _, in := range inputs {
-		dest, e := net.ResolveUDPAddr("udp4", in.address)
-		requireOK(t, e)
-		_, e = tx.WriteToUDP([]byte(in.feedback.id), dest)
-		requireOK(t, e)
-	}
-	for inputs[0].received.Load() != 1 || inputs[1].received.Load() != 1 {
-		select {
-		case <-ctx.Done():
-			t.Fatal("timed out waiting for configured multicast datagrams")
-		case <-time.After(time.Millisecond):
+
+	dir := t.TempDir()
+	config := filepath.Join(dir, "feedback.json")
+	requireOK(t, os.WriteFile(config, fmt.Appendf(nil, `{"base_address":"239.255.67.34:%d"}`, basePort), 0600))
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRecorderChild$", "--", "-vision-legacy-enabled=false", "-vision-enabled=false", "-vision-tracker-enabled=false", "-referee-enabled=false", "-feedback-config", config, "-interface", "lo", "-output-dir", dir)
+	cmd.Env = append(os.Environ(), "SSL_RECORDER_TEST_CHILD=1")
+	out, e := os.Create(filepath.Join(dir, "console"))
+	requireOK(t, e)
+	defer out.Close()
+	cmd.Stdout = out
+	cmd.Stderr = out
+	requireOK(t, cmd.Start())
+	defer func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	wait := func(want string) {
+		t.Helper()
+		for !bytes.Contains(readFile(t, out.Name()), []byte(want)) {
+			select {
+			case <-ctx.Done():
+				t.Fatalf("waiting for %q: %s", want, readFile(t, out.Name()))
+			case <-time.After(10 * time.Millisecond):
+			}
 		}
 	}
-	stop()
-	requireOK(t, <-done)
-	b := readFile(t, r.stem+".feedback")[12:]
-	seen := map[string]bool{}
-	for range 2 {
-		if b[0] != 1 {
-			t.Fatal("expected data frame")
+	send := func(n int, data string) {
+		dst := net.UDPAddr{IP: net.IPv4(239, 255, 67, byte(34+n)), Port: basePort + n}
+		_, e := tx.WriteToUDP([]byte(data), &dst)
+		requireOK(t, e)
+	}
+	// All receive sockets exist before this line. No traffic has arrived from
+	// any machine. Confirm 0 is being written before machine 10 is first seen.
+	wait("Recording ")
+	send(0, "machine 0 first")
+	wait("feedback:cm4-feed-0:       1")
+	send(10, "machine 10 first")
+	wait("feedback:cm4-feed-10:       1")
+	requireOK(t, cmd.Process.Signal(os.Interrupt))
+	requireOK(t, cmd.Wait())
+	sides, e := filepath.Glob(filepath.Join(dir, "*.feedback"))
+	requireOK(t, e)
+	if len(sides) != 1 {
+		t.Fatal(sides)
+	}
+	b := readFile(t, sides[0])[12:]
+	for _, g := range []struct{ id, payload string }{{"cm4-feed-0", "machine 0 first"}, {"cm4-feed-10", "machine 10 first"}} {
+		if len(b) < 13 || b[0] != 1 {
+			t.Fatal("expected data frame", g)
 		}
 		n := int(binary.BigEndian.Uint32(b[1:5]))
-		fields, _ := decodeFields(t, b[13:5+n])
-		id := string(fields[6])
-		if id != string(fields[10]) {
-			t.Fatal("source ID mismatch", id)
+		fields, nums := decodeFields(t, b[13:5+n])
+		if string(fields[6]) != g.id || string(fields[10]) != g.payload || len(nums) != 1 {
+			t.Fatal("wrong source or payload or inferred tag", g, fields, nums)
 		}
-		seen[id] = true
 		b = b[5+n:]
 	}
-	if !seen["cm4-feed-0"] || !seen["cm4-feed-1"] || !bytes.Equal(b, []byte{0x7f, 0, 0, 0, 0}) {
-		t.Fatal(seen, b)
+	if !bytes.Equal(b, []byte{0x7f, 0, 0, 0, 0}) {
+		t.Fatal("unexpected data for silent machines or missing end", b)
 	}
 }
