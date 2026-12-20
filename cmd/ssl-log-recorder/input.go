@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -25,13 +28,33 @@ type input struct {
 // Use one socket per input. Official groups can receive on all eligible NICs.
 // Feedback joins exactly once (the route-selected or explicitly selected NIC).
 func (in *input) open(iface *net.Interface) error {
-	addr, err := net.ResolveUDPAddr("udp4", in.address)
+	return in.openContext(context.Background(), iface)
+}
+
+func (in *input) openContext(ctx context.Context, iface *net.Interface) error {
+	host, portText, err := net.SplitHostPort(in.address)
 	if err != nil {
 		return err
 	}
-	if !addr.IP.IsMulticast() {
-		in.conn, err = net.ListenUDP("udp4", addr)
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
 		return err
+	}
+	addr := &net.UDPAddr{IP: net.ParseIP(host), Port: int(port)}
+	if host != "" && addr.IP == nil {
+		ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+		if err != nil {
+			return err
+		}
+		addr.IP = ips[0]
+	}
+	if !addr.IP.IsMulticast() {
+		c, err := net.ListenUDP("udp4", addr)
+		if err != nil {
+			return err
+		}
+		in.conn = c
+		return nil
 	}
 	c, err := reuseport.ListenPacket("udp4", addr.String())
 	if err != nil {
@@ -94,8 +117,57 @@ func (in *input) receive(consume func(int64, []byte) error) error {
 			continue
 		}
 		if err := consume(stamp, data[:n]); err != nil {
-			return err
+			return inputWriteError{err}
 		}
 		in.received.Add(1)
 	}
+}
+
+type inputWriteError struct{ error }
+
+func (in *input) run(ctx context.Context, iface *net.Interface, consume func(int64, []byte) error) error {
+	waiting := false
+	for ctx.Err() == nil {
+		err := in.runSocket(ctx, iface, consume)
+		var writeErr inputWriteError
+		if errors.As(err, &writeErr) {
+			return writeErr.error
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if in.feedback != nil {
+			return err
+		}
+		if !waiting {
+			log.Printf("Official input %s unavailable, retrying: %v", in.name, err)
+			waiting = true
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+	}
+	return nil
+}
+
+func (in *input) runSocket(ctx context.Context, iface *net.Interface, consume func(int64, []byte) error) error {
+	if in.conn == nil {
+		if err := in.openContext(ctx, iface); err != nil {
+			return err
+		}
+	}
+	c := in.conn
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	defer func() {
+		stop()
+		_ = c.Close()
+		in.conn = nil
+		in.group = nil
+	}()
+	log.Printf("Listening on %s (%s)", in.name, c.LocalAddr())
+	return in.receive(consume)
 }

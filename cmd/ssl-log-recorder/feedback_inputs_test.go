@@ -56,16 +56,19 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 	dir := t.TempDir()
 	r, err := reserve(dir, time.Now(), true)
 	requireOK(t, err)
-	inputs, err := feedbackInputs("", "", []string{"feed-a=127.0.0.1:0", "feed-b=127.0.0.1:0"}, "cm4.raw", "1.0")
+	inputs, err := parseFeedbackConfig(strings.NewReader(`{"base_address":"239.255.67.31:50100","robot_numbers":[0,1],"version":"1.0"}`))
 	requireOK(t, err)
+	listeners := map[string]string{}
 	for _, in := range inputs {
+		in.address = "127.0.0.1:0" // exercise the same configured sources through available UDP loopback
 		requireOK(t, in.open(nil))
-		defer in.conn.Close()
+		listeners[in.name] = in.conn.LocalAddr().String()
+
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- capture(ctx, r, inputs) }()
+	go func() { done <- capture(ctx, r, inputs, nil) }()
 	earliest := time.Now().UnixNano()
 	var wg sync.WaitGroup
 	results := make(chan error, len(inputs))
@@ -73,7 +76,7 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 		wg.Add(1)
 		go func(in *input) {
 			defer wg.Done()
-			conn, e := net.Dial("udp4", in.conn.LocalAddr().String())
+			conn, e := net.Dial("udp4", listeners[in.name])
 			if e != nil {
 				results <- e
 				return
@@ -105,7 +108,7 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 		requireOK(t, e)
 	}
 	b := readFile(t, r.stem+".feedback")[12:]
-	sequence := map[string]int{"feed-a": 0, "feed-b": 0}
+	sequence := map[string]int{"cm4-feed-0": 0, "cm4-feed-1": 0}
 	for i := 0; i < packets*2; i++ {
 		if len(b) < 13 || b[0] != 1 {
 			t.Fatalf("invalid frame %d", i)
@@ -127,7 +130,7 @@ func TestConcurrentFeedbackDatagrams(t *testing.T) {
 		sequence[id]++
 		b = b[5+n:]
 	}
-	if sequence["feed-a"] != packets || sequence["feed-b"] != packets || !bytes.Equal(b, []byte{0x7f, 0, 0, 0, 0}) {
+	if sequence["cm4-feed-0"] != packets || sequence["cm4-feed-1"] != packets || !bytes.Equal(b, []byte{0x7f, 0, 0, 0, 0}) {
 		t.Fatal(sequence, b)
 	}
 }

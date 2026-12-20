@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -47,34 +48,48 @@ func validateInputs(inputs []*input) (bool, error) {
 			return false, fmt.Errorf("duplicate feedback source ID %q", id)
 		}
 		ids[id] = true
-		a, err := net.ResolveUDPAddr("udp4", in.address)
+		port, err := listenPort(in.address)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", in.name, err)
 		}
-		if a.Port == 0 {
+		if port == 0 {
 			return false, fmt.Errorf("%s: feedback requires a nonzero UDP port", in.name)
 		}
 		// Go can bind multicast to a wildcard socket. Keep ports exclusive to
 		// avoid alias/group overlap, including systems without destination metadata.
-		if earlier, ok := ports[a.Port]; ok {
-			return false, fmt.Errorf("feedback UDP port %d is shared by %q and %q", a.Port, earlier, id)
+		if earlier, ok := ports[port]; ok {
+			return false, fmt.Errorf("feedback UDP port %d is shared by %q and %q", port, earlier, id)
 		}
-		ports[a.Port] = id
-	}
-	if len(ports) == 0 {
-		return false, nil
+		ports[port] = id
 	}
 	for _, in := range inputs {
 		if in.feedback != nil {
 			continue
 		}
-		a, err := net.ResolveUDPAddr("udp4", in.address)
+		port, err := listenPort(in.address)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", in.name, err)
 		}
-		if id, ok := ports[a.Port]; ok {
-			return false, fmt.Errorf("official input %q and feedback source %q share UDP port %d", in.name, id, a.Port)
+		if id, ok := ports[port]; ok {
+			return false, fmt.Errorf("official input %q and feedback source %q share UDP port %d", in.name, id, port)
 		}
 	}
-	return true, nil
+	return len(ports) > 0, nil
+}
+
+// Check address syntax without doing DNS or touching the live network. A
+// temporarily unavailable interface, route, or hostname is not a bad config.
+func listenPort(address string) (int, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("invalid UDP port %q: %w", port, err)
+	}
+	if strings.Contains(host, ":") || strings.IndexFunc(host, func(r rune) bool { return r <= ' ' }) >= 0 {
+		return 0, fmt.Errorf("invalid UDP4 host %q", host)
+	}
+	return int(n), nil
 }

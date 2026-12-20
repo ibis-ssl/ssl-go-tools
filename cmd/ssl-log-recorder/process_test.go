@@ -76,7 +76,7 @@ func TestRecorderProcess(t *testing.T) {
 					}
 				}
 			}
-			until(func() bool { return bytes.Contains(readFile(t, out.Name()), []byte("Recording ")) })
+			until(func() bool { return bytes.Contains(readFile(t, out.Name()), []byte("Listening on vision (")) })
 			for _, dst := range []string{oa, fa} {
 				c, e := net.Dial("udp4", dst)
 				requireOK(t, e)

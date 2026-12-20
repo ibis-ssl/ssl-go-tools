@@ -240,7 +240,7 @@ func TestRealUDPFeedbackAndOfficial(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- capture(ctx, r, []*input{fb, off}) }()
+	go func() { done <- capture(ctx, r, []*input{fb, off}, nil) }()
 	send := func(in *input, data []byte) {
 		c, e := net.Dial("udp4", in.conn.LocalAddr().String())
 		requireOK(t, e)
