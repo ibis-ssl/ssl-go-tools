@@ -17,6 +17,8 @@ import (
 
 type input struct {
 	name, address string
+	subscribeTo   *net.UDPAddr // CM4 control endpoint; replies target our ephemeral socket
+	implicit      bool         // built-in feedback sources must not prevent official recording
 	kind          persistence.MessageId
 	feedback      *feedbackSource
 	conn          net.PacketConn
@@ -32,6 +34,13 @@ func (in *input) open(iface *net.Interface) error {
 }
 
 func (in *input) openContext(ctx context.Context, iface *net.Interface) error {
+	if in.subscribeTo != nil {
+		conn, err := openSubscriptionSocket(iface)
+		if err == nil {
+			in.conn = conn
+		}
+		return err
+	}
 	host, portText, err := net.SplitHostPort(in.address)
 	if err != nil {
 		return err
@@ -136,11 +145,15 @@ func (in *input) run(ctx context.Context, iface *net.Interface, consume func(int
 		if ctx.Err() != nil {
 			return nil
 		}
-		if in.feedback != nil {
+		if in.feedback != nil && in.subscribeTo == nil {
 			return err
 		}
 		if !waiting {
-			log.Printf("Official input %s unavailable, retrying: %v", in.name, err)
+			kind := "Official"
+			if in.feedback != nil {
+				kind = "Feedback"
+			}
+			log.Printf("%s input %s unavailable, retrying: %v", kind, in.name, err)
 			waiting = true
 		}
 		timer := time.NewTimer(time.Second)
@@ -161,6 +174,10 @@ func (in *input) runSocket(ctx context.Context, iface *net.Interface, consume fu
 		}
 	}
 	c := in.conn
+	if in.subscribeTo != nil {
+		defer func() { _ = c.Close(); in.conn = nil }()
+		return in.receiveSubscription(ctx, consume)
+	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer func() {
 		stop()

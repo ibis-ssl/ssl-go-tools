@@ -11,16 +11,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for mode in official feedback; do
+for mode in default official official-env feedback; do
   args=()
   mount=()
-  count=1
-  if [[ $mode == feedback ]]; then
+  network=()
+  env_args=()
+  count=2
+  if [[ $mode == default ]]; then
+    network=(--network none) # do not send real CM4 subscriptions out of the smoke test
+  elif [[ $mode == official ]]; then
+    args=(-feedback-enabled=false)
+    count=1
+  elif [[ $mode == official-env ]]; then
+    env_args=(-e SSL_LOG_RECORDER_FEEDBACK_ENABLED=false)
+    args=(-feedback-config /not-mounted.json)
+    count=1
+  elif [[ $mode == feedback ]]; then
     mount=(--mount "type=bind,src=$PWD/cmd/ssl-log-recorder/feedback.example.json,dst=/feedback.json,readonly")
     args=(-feedback-config /feedback.json)
-    count=2
   fi
-  id=$(docker run -d "${mount[@]}" "$image" "${args[@]}")
+  id=$(docker run -d "${env_args[@]}" "${network[@]}" "${mount[@]}" "$image" "${args[@]}")
   ready=false
   for ((n=0; n<60; n++)); do
     if [[ $(docker logs "$id" 2>&1) == *"Recording "* ]]; then ready=true; break; fi
@@ -36,7 +46,7 @@ for mode in official feedback; do
   logs=("$work/$mode/"*.log.gz)
   [[ ${#files[@]} == "$count" && ${#logs[@]} == 1 ]]
   gzip -t "${logs[0]}"
-  if [[ $mode == feedback ]]; then test -s "${logs[0]%.log.gz}.feedback"; fi
+  if [[ $count == 2 ]]; then test -s "${logs[0]%.log.gz}.feedback"; fi
   docker rm "$id" >/dev/null
   id=
 done

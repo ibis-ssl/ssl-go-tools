@@ -31,7 +31,7 @@ func TestOfficialInputRecoversWithoutStoppingRecording(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRecorderChild$", "--", "-vision-legacy-enabled=false", "-vision-tracker-enabled=false", "-vision-address", vision, "-referee-address", ref, "-output-dir", dir)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRecorderChild$", "--", "-feedback-enabled=false", "-vision-legacy-enabled=false", "-vision-tracker-enabled=false", "-vision-address", vision, "-referee-address", ref, "-output-dir", dir)
 	cmd.Env = append(os.Environ(), "SSL_RECORDER_TEST_CHILD=1")
 	out, e := os.Create(filepath.Join(dir, "console"))
 	requireOK(t, e)

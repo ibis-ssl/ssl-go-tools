@@ -48,6 +48,9 @@ func validateInputs(inputs []*input) (bool, error) {
 			return false, fmt.Errorf("duplicate feedback source ID %q", id)
 		}
 		ids[id] = true
+		if in.subscribeTo != nil {
+			continue // peer ports are not local listening ports
+		}
 		port, err := listenPort(in.address)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", in.name, err)
@@ -74,7 +77,7 @@ func validateInputs(inputs []*input) (bool, error) {
 			return false, fmt.Errorf("official input %q and feedback source %q share UDP port %d", in.name, id, port)
 		}
 	}
-	return len(ports) > 0, nil
+	return len(ids) > 0, nil
 }
 
 // Check address syntax without doing DNS or touching the live network. A

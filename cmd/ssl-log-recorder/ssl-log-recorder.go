@@ -25,6 +25,7 @@ var visionEnabled = flag.Bool("vision-enabled", true, "Record vision packages")
 var visionTrackerEnabled = flag.Bool("vision-tracker-enabled", true, "Record vision tracker packages")
 var refereeEnabled = flag.Bool("referee-enabled", true, "Record referee packages")
 
+var feedbackEnabled = flag.Bool("feedback-enabled", true, "Record CM4 feedback (overrides SSL_LOG_RECORDER_FEEDBACK_ENABLED)")
 var feedbackConfigPath = flag.String("feedback-config", "", "JSON settings for the CM4 raw feedback feeds")
 var feedbackAddr = flag.String("feedback-address", "", "Optional raw UDP input (single-source form)")
 var extraFeedback []string
@@ -57,23 +58,16 @@ func main() {
 	add(*visionEnabled, "vision", *addressVision, persistence.MessageSslVision2014)
 	add(*visionTrackerEnabled, "vision-tracker", *addressVisionTracker, persistence.MessageSslVisionTracker2020)
 	add(*refereeEnabled, "referee", *addressReferee, persistence.MessageSslRefbox2013)
-	var raw []*input
-	var err error
-	if *feedbackConfigPath != "" {
-		var manual bool
-		flag.Visit(func(f *flag.Flag) {
-			switch f.Name {
-			case "feedback-address", "feedback-source", "feedback-input", "feedback-format", "feedback-version":
-				manual = true
-			}
-		})
-		if manual {
-			log.Fatal("-feedback-config cannot be combined with manual feedback flags")
+	var manual, explicitEnabled bool
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "feedback-enabled":
+			explicitEnabled = true
+		case "feedback-address", "feedback-source", "feedback-input", "feedback-format", "feedback-version":
+			manual = true
 		}
-		raw, err = loadFeedbackConfig(*feedbackConfigPath)
-	} else {
-		raw, err = feedbackInputs(*feedbackAddr, *feedbackID, extraFeedback, *feedbackFormat, *feedbackVersion)
-	}
+	})
+	raw, err := selectFeedbackInputs(*feedbackEnabled, explicitEnabled, os.Getenv("SSL_LOG_RECORDER_FEEDBACK_ENABLED"), *feedbackConfigPath, manual)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -100,7 +94,7 @@ func record(ctx context.Context, dir string, inputs []*input, iface *net.Interfa
 	// Feedback is explicitly requested; do not silently claim it started if
 	// its receive socket cannot be opened.
 	for _, in := range inputs {
-		if in.feedback != nil {
+		if in.feedback != nil && !in.implicit {
 			if err := in.open(iface); err != nil {
 				return fmt.Errorf("listen %s: %w", in.name, err)
 			}
