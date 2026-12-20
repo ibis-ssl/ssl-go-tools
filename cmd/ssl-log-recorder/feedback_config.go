@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,15 +9,53 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // The CM4 distribution contract defines machine numbers 0 through 10.
 const lastCM4Feed = 10
 
+//go:embed feedback.default.json
+var defaultFeedbackConfig string
+
 type feedbackConfig struct {
+	Transport   string `json:"transport"`
 	BaseAddress string `json:"base_address"`
 	Format      string `json:"format"`
 	Version     string `json:"version"`
+}
+
+// Empty -feedback-config is used by existing launchers and means no override.
+func selectFeedbackInputs(enabled, explicitEnabled bool, env, path string, manual bool) ([]*input, error) {
+	if !explicitEnabled && env != "" {
+		v, err := strconv.ParseBool(env)
+		if err != nil {
+			return nil, fmt.Errorf("SSL_LOG_RECORDER_FEEDBACK_ENABLED: %w", err)
+		}
+		enabled = v
+	}
+	switch {
+	case !enabled:
+		if path != "" || manual {
+			return nil, fmt.Errorf("feedback disabled but explicit feedback settings were supplied")
+		}
+		return nil, nil
+	case path != "" && manual:
+		return nil, fmt.Errorf("-feedback-config cannot be combined with manual feedback flags")
+	case path != "":
+		return loadFeedbackConfig(path)
+	case manual:
+		if *feedbackAddr == "" && len(extraFeedback) == 0 {
+			return nil, fmt.Errorf("manual feedback settings require -feedback-address or -feedback-input")
+		}
+		return feedbackInputs(*feedbackAddr, *feedbackID, extraFeedback, *feedbackFormat, *feedbackVersion)
+	default:
+		inputs, err := parseFeedbackConfig(strings.NewReader(defaultFeedbackConfig))
+		for _, in := range inputs {
+			in.implicit = true
+		}
+		return inputs, err
+	}
 }
 
 func loadFeedbackConfig(path string) ([]*input, error) {
@@ -47,7 +86,15 @@ func parseFeedbackConfig(r io.Reader) ([]*input, error) {
 		return nil, fmt.Errorf("base_address: %w", err)
 	}
 	base, err := netip.ParseAddr(host)
-	if err != nil || !base.Is4() || !base.IsMulticast() {
+	subscribe := c.Transport == "subscribe"
+	if c.Transport != "" && !subscribe {
+		return nil, fmt.Errorf("unknown feedback transport %q", c.Transport)
+	}
+	if subscribe {
+		if err != nil || !base.Is4() || !(base.IsGlobalUnicast() || base.IsLoopback()) {
+			return nil, fmt.Errorf("subscription base_address must use a literal IPv4 unicast address")
+		}
+	} else if err != nil || !base.Is4() || !base.IsMulticast() {
 		return nil, fmt.Errorf("base_address must use a literal IPv4 multicast address")
 	}
 	port, err := listenPort(c.BaseAddress)
@@ -64,15 +111,27 @@ func parseFeedbackConfig(r io.Reader) ([]*input, error) {
 	if int(ip[3])+lastCM4Feed > 255 {
 		return nil, fmt.Errorf("base_address IPv4 last-octet must leave room for CM4 feeds 0..%d", lastCM4Feed)
 	}
-	if port+lastCM4Feed > 65535 {
+	if !subscribe && port+lastCM4Feed > 65535 {
 		return nil, fmt.Errorf("base_address UDP range exceeds 65535 for CM4 feeds 0..%d", lastCM4Feed)
 	}
-	raw := make([]string, 0, lastCM4Feed+1)
+	var inputs []*input
 	for n := 0; n <= lastCM4Feed; n++ {
 		ip := base.As4()
 		ip[3] += byte(n)
-		addr := net.JoinHostPort(netip.AddrFrom4(ip).String(), strconv.Itoa(port+n))
-		raw = append(raw, fmt.Sprintf("cm4-feed-%d=%s", n, addr))
+		id := fmt.Sprintf("cm4-feed-%d", n)
+		src, err := newSource(id, c.Format, c.Version)
+		if err != nil {
+			return nil, err
+		}
+		peer := netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(port))
+		in := &input{name: "feedback:" + id, feedback: &src}
+		if subscribe {
+			in.subscribeTo = net.UDPAddrFromAddrPort(peer)
+		} else {
+			peer = netip.AddrPortFrom(peer.Addr(), uint16(port+n))
+		}
+		in.address = peer.String()
+		inputs = append(inputs, in)
 	}
-	return feedbackInputs("", "", raw, c.Format, c.Version)
+	return inputs, nil
 }
