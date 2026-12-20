@@ -15,7 +15,7 @@ import (
 type input struct {
 	name, address string
 	kind          persistence.MessageId
-	feedback      bool
+	feedback      *feedbackSource
 	conn          net.PacketConn
 	received      atomic.Uint64
 	group         *ipv4.PacketConn
@@ -38,7 +38,7 @@ func (in *input) open(iface *net.Interface) error {
 		return err
 	}
 	p := ipv4.NewPacketConn(c)
-	if iface != nil || in.feedback {
+	if iface != nil || in.feedback != nil {
 		err = p.JoinGroup(iface, addr)
 	} else {
 		var all []net.Interface

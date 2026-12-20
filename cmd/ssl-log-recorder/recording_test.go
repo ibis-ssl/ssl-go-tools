@@ -230,17 +230,17 @@ func decodeFields(t *testing.T, b []byte) (map[protowire.Number][]byte, map[prot
 func TestRealUDPFeedbackAndOfficial(t *testing.T) {
 	r, err := reserve(t.TempDir(), time.Now(), true)
 	requireOK(t, err)
-	fb := &input{name: "feedback", address: "127.0.0.1:0", feedback: true}
+	src, err := newSource("cm4-feed", "cm4.raw", "1.0")
+	requireOK(t, err)
+	fb := &input{name: "feedback", address: "127.0.0.1:0", feedback: &src}
 	off := &input{name: "vision", address: "127.0.0.1:0", kind: persistence.MessageSslVision2014}
 	for _, in := range []*input{fb, off} {
 		requireOK(t, in.open(nil))
 	}
-	src, err := newSource("cm4-feed", "cm4.raw", "1.0")
-	requireOK(t, err)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- capture(ctx, r, []*input{fb, off}, src) }()
+	go func() { done <- capture(ctx, r, []*input{fb, off}) }()
 	send := func(in *input, data []byte) {
 		c, e := net.Dial("udp4", in.conn.LocalAddr().String())
 		requireOK(t, e)

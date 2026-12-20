@@ -29,8 +29,8 @@ func TestMulticastGroupIsolation(t *testing.T) {
 	port := free.LocalAddr().(*net.UDPAddr).Port
 	requireOK(t, free.Close())
 	addr := func(group string) string { return net.JoinHostPort(group, strconv.Itoa(port)) }
-	a := &input{name: "raw", address: addr("239.255.67.32"), feedback: true}
-	other := &input{name: "other", address: addr("239.255.67.33"), feedback: true}
+	a := &input{name: "raw", address: addr("239.255.67.32"), feedback: &feedbackSource{}}
+	other := &input{name: "other", address: addr("239.255.67.33"), feedback: &feedbackSource{}}
 	requireOK(t, a.open(iface))
 	defer a.conn.Close()
 	requireOK(t, other.open(iface))

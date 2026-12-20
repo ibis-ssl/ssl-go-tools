@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -17,8 +18,8 @@ type feedbackSource struct {
 
 func newSource(id, format, version string) (feedbackSource, error) {
 	s := feedbackSource{id: id, format: format}
-	if strings.TrimSpace(id) == "" || (format != "cm4.raw" && format != "unknown") {
-		return s, fmt.Errorf("feedback needs a nonempty source ID and cm4.raw or unknown format")
+	if id == "" || strings.TrimSpace(id) != id || !utf8.ValidString(id) || (format != "cm4.raw" && format != "unknown") {
+		return s, fmt.Errorf("feedback needs a nonempty UTF-8 source ID with no surrounding whitespace, and cm4.raw or unknown format")
 	}
 	if version != "" {
 		parts := strings.Split(version, ".")
